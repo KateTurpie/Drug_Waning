@@ -15,11 +15,11 @@ baseline <- run_model(
 
 # Set Parameters
 params$meta_params$trial_duration <- 90 
-chi_values <- seq(0.2, 1, by = .05)
-omega_values <- seq(90, 1080, by = 15)
+chi_values <- seq(0, 1, by = .05)
+omega_values <- seq(30, 1080, by = 10)
 
 # Run Model
-model_trial_analysis <- run_model(
+model_trial_analysis <- suppressMessages(run_model(
   model = model_sirs,
   params = params$input,
   dar = params$meta_params,
@@ -29,7 +29,7 @@ model_trial_analysis <- run_model(
   param_two = "omega", 
   two_values = omega_values, 
   all_combos = TRUE
-)
+))
 
 # Tidy Output
 model_trial_analysis <- output_removeburn(model_trial_analysis, burn_in = params$meta_params$burn)
@@ -39,13 +39,13 @@ model_trial_analysis <- model_trial_analysis %>% mutate(efficacy_measured = ((Ic
 fig_1a <- figure_1(model_trial_analysis, trial_len = 90)
 fig_1b <- figure_1(model_trial_analysis, trial_len = 180)
 fig_1c <- figure_1(model_trial_analysis, trial_len = 270)
-fig_1d <- figure_1(model_trial_analysis, trial_len = 365)
+fig_1d <- figure_1(model_trial_analysis, trial_len = 360)
 
 fig_1 <- patchwork::wrap_plots(fig_1a, fig_1b, fig_1c, fig_1d, ncol = 2, guides = "collect") &
   theme(legend.position = "bottom")
 fig_1
 
-fig2 <- figure_2(model_trial_analysis, fig_1b, multi = FALSE)
+fig_2 <- figure_2(model_trial_analysis, fig_1b, multi = FALSE, 1)
 
 # Save EVERYTHING (except the subfigures, I don't want those 💅)
 # ((But you can save them if you want, just un-comment them 💖))
@@ -65,8 +65,16 @@ update_initial_conditions <- input_initial_conditions(demog = params$inputs$demo
 params$inputs$start_S <- update_initial_conditions$start_S
 params$inputs$start_P <- update_initial_conditions$start_P
 
+# Set colours 
+my_ve_colours <- c(
+  "25%" = "#F6A6B2",
+  "50%" = "#9B8FE7",
+  "75%" = "#7ED8C6",
+  "90%" = "#D01856"
+)
+
 # Run the Model for Each Efficacy
-model_population_analysis <- run_model_from_contours(fig2$values, TRUE)
+model_population_analysis <- run_model_from_contours(fig_2$values, TRUE)
 
 # Tidy Output
 for (i in 1:length(model_population_analysis)) {
@@ -80,11 +88,13 @@ baseline <- output_removeburn(baseline, burn_in = params$meta_params$burn)
 model_population_all <- output_dynamicfiguring()
 
 # Figures 
-fig_3 <- figure_3(model_population_analysis_merged, baseline, y_max = 20000)
+fig_3 <- figure_3(model_population_analysis_merged, baseline, y_max = 20000,
+                  ve_colours = my_ve_colours)
 fig_4 <- figure_4(
   model_population_all = model_population_all,
   baseline = baseline,
-  metric = "I_ma1"
+  metric = "I_ma1", 
+  ve_colours = my_ve_colours
 )
 
 fig_4$graph

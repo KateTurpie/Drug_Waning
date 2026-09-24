@@ -136,7 +136,7 @@ run_model_from_contours <- function(values, save = FALSE) {
 #' @input model_run : multiple model trial runs
 #' @input trial_len : length of trial (days)
 
-figure_1 <- function(model_run, trial_len, trial_start = 0) {
+figure_1 <- function(model_run, trial_len, trial_start = 0, breaksies = c(.25,.50,.75,.90)) {
   
   # Trial length label and absolute model endpoint
   len_label <- paste0(
@@ -197,7 +197,7 @@ figure_1 <- function(model_run, trial_len, trial_start = 0) {
           scales::percent(level, accuracy = 1)
         )
       ),
-      breaks = c(0.25, 0.50, 0.75, 0.90), #(uncomment to get points for fig2+)
+      breaks = breaksies,
       label.placer =
         metR::label_placer_fraction(0.35),
       colour = "white",
@@ -209,7 +209,7 @@ figure_1 <- function(model_run, trial_len, trial_start = 0) {
         "RCT Duration:",
         len_label
       ),
-      x = "Average Duration of Protection (Days)",
+      x = "Average Duration of Protection (Months)",
       y = "Initial Efficacy",
       fill = "RCT-Measured Efficacy"
     ) +
@@ -279,7 +279,7 @@ figure_1 <- function(model_run, trial_len, trial_start = 0) {
 #' @input heatmap : result from figure_1()
 #' @input multi : boolean, TRUE for supplemental figure with multiple trial lengths
 
-figure_2 <- function(model_run, heatmap, multi = FALSE){
+figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
   
   # -- Extract Heat Map Lines --
   plot_pawprint <- ggplot_build(heatmap)
@@ -360,7 +360,7 @@ figure_2 <- function(model_run, heatmap, multi = FALSE){
       VE = function(x) paste0("RCT VE: ", as.numeric(x) * 100, "%"),
       trial_len = function(x) paste0(as.numeric(x) / 30, " Months")))
   } else {
-    graph <- graph + facet_wrap(~ VE, nrow = 2, labeller = labeller(
+    graph <- graph + facet_wrap(~ VE, nrow = n_row, labeller = labeller(
       VE = function(x) paste0("RCT-measured VE: ", 
                               as.numeric(x) * 100, "%"))) +
       geom_vline(xintercept = 150, linetype = "dashed") +
@@ -390,7 +390,8 @@ figure_3 <- function(
     metric = "I_ma1",
     x_breaks = c(90, 180, 270, 360),
     y_label = "Number of Medically-Attended RSV infections in infants under one", 
-    y_max = 50000
+    y_max = 50000, 
+    ve_colours = NULL
 ) {
   
   plot_data <- model_run %>%
@@ -402,13 +403,6 @@ figure_3 <- function(
       upper = max(infant_infections, na.rm = TRUE),
       .groups = "drop"
     )
-  
-  # Flexible colours for however many VEs exist
-  ve_colours <- grDevices::colorRampPalette(
-    c("#F6A6B2", "#9B8FE7", "#7ED8C6", "#FFBE85", "#D01856")
-  )(length(unique(plot_data$VE)))
-  
-  names(ve_colours) <- (unique(plot_data$VE))
   
   # Base plot
   graph <- ggplot(
@@ -491,7 +485,8 @@ figure_4 <- function(
     model_population_all,
     baseline,
     metric = "I_ma1",
-    y_label = "Proportion of medically-attended RSV cases averted"
+    y_label = "Proportion of medically-attended RSV cases averted", 
+    ve_colours = NULL
 ) {
   
   # ---- Clean baseline metric ----
@@ -563,13 +558,6 @@ figure_4 <- function(
     mutate(
       VE = factor(VE, levels = ve_labels)
     )
-  
-  # ---- Same colour scheme as figure 3 ----
-  ve_colours <- grDevices::colorRampPalette(
-    c("#F6A6B2", "#9B8FE7", "#7ED8C6", "#FFBE85", "#D01856")
-  )(length(ve_labels))
-  
-  names(ve_colours) <- ve_labels
   
   # ---- Plot ----
   graph <- ggplot(
@@ -770,7 +758,7 @@ figure_5 <- function(
   duration_colours <- c("#F6A6B2", "#E25178", "#D01856")[seq_along(waning_durations)]
   
   parameterisation_colours <- c(
-    "RCT-compatible efficacy & duration" = "#FFA600",
+    "RCT-compatible efficacy & duration" = "#66666666",
     setNames(
       duration_colours,
       paste0("Waning efficacy (", waning_durations, " days)")
@@ -788,27 +776,18 @@ figure_5 <- function(
       y_max = y_mid + 0.07
     )
   
-  # ---- Background stripes like old version ----
-  stripes <- tibble::tibble(
-    VE_num = seq_along(levels(output_data$VE)),
-    ystart = VE_num - 0.5,
-    yend = VE_num + 0.5
-  ) %>%
-    filter(VE_num %% 2 == 1)
-  
   # ---- Plot ----
   graph <- ggplot() +
     
-    geom_rect(
-      data = stripes,
-      aes(
-        xmin = -Inf,
-        xmax = Inf,
-        ymin = ystart,
-        ymax = yend
+    geom_hline(
+      yintercept = seq(
+        1.5,
+        length(levels(output_data$VE)) - 0.5,
+        by = 1
       ),
-      fill = "lavenderblush3",
-      alpha = 0.20
+      colour = "grey85",
+      linewidth = 0.3, 
+      linetype = "dashed"
     ) +
     
     geom_vline(
@@ -850,12 +829,29 @@ figure_5 <- function(
       y = y_label
     ) +
     
+    guides(
+      fill = guide_legend(
+        ncol = 2,
+        byrow = TRUE,
+        title.position = "top",
+        title.hjust = 0.5
+      )
+    ) +
+    
     theme_clean() +
     theme(
       panel.grid.major.y = element_blank(),
-      axis.ticks.y = element_blank(),
+      panel.grid.major.x = element_blank(),
       legend.position = "bottom",
-      legend.title = element_text(size = 10, face = "bold")
+      legend.box.background = element_blank(), 
+      legend.background = element_blank(),
+      legend.title = element_text(
+        size = 10,
+        face = "bold"
+      ),
+      legend.text = element_text(size = 9),
+      legend.key.width = grid::unit(1.2, "cm"),
+      legend.spacing.x = grid::unit(0.3, "cm")
     )
   
   print(graph)
