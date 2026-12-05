@@ -26,10 +26,11 @@ model_sirs <- odin2::odin(
     
     # -- Trial Level --
     update(Sc[]) <- Sc[i] - n_ScIc[i]
-    update(Stx[]) <- Stx[i] - n_StxItx[i]
+    update(Ptx[]) <- Ptx[i] - n_Ptx_exit[i]
+    update(Stx[]) <- Stx[i] + n_PtxStx[i] - n_StxItx[i]
     
     update(Ic[]) <- Ic[i] + n_ScIc[i]
-    update(Itx[]) <- Itx[i] + n_StxItx[i]
+    update(Itx[]) <- Itx[i] + n_PtxItx[i] + n_StxItx[i]
     
     # -- Medically Attended Cases --
     update(Iu_ma[]) <- Iu[i] * p_ma[i]
@@ -43,21 +44,32 @@ model_sirs <- odin2::odin(
     
     # -- Cumulative Cases --
     update(TotalCases_pop[]) <- TotalCases_pop[i] + n_SIu[i] + n_S2Iu[i] + n_PIp[i]
-    update(TotalCases_trial[]) <- TotalCases_trial[i] + n_StxItx[i] + n_ScIc[i]
+    update(TotalCases_trial[]) <- TotalCases_trial[i] + n_PtxItx[i] + n_StxItx[i] + n_ScIc[i]
     update(TotalCases_popMA[]) <- TotalCases_pop[i] * p_ma[i]
     update(TotalCases_trialMA[]) <- TotalCases_trial[i] * p_ma[i]
     
     # -- Population Size Check --
     update(n_pop) <- sum(S) + sum(S2) + sum(P) +  sum(Iu) + sum(Ip) + sum(R)
-    update(n_trial) <- sum(Stx) + sum(Sc) + sum(Itx) + sum(Ic)
+    update(n_trial) <- sum(Ptx) + sum(Stx) + sum(Sc) + sum(Itx) + sum(Ic)
     
     # -- FoI Check --
     update(lambda_check[]) <- lambda[i]
     update(beta_check) <- beta
     
     # -- Trial Efficacy --
-    update(efficacy_true) <- (chi*exp(-omega*trial_day))
-    update(efficacy_measured) <-((Ic[1]/(n_trial/2))-(Itx[1]/(n_trial/2)))/(Ic[1]/(n_trial/2))
+    # Align efficacy with the cumulative first infections at the end of the step.
+    enrolled_c <- sum(start_Sc)
+    enrolled_tx <- sum(start_Stx)
+    risk_c <- if (enrolled_c > 0) (sum(Ic) + sum(n_ScIc)) / enrolled_c else 0
+    risk_tx <- if (enrolled_tx > 0) (sum(Itx) + sum(n_PtxItx) + sum(n_StxItx)) / enrolled_tx else 0
+    update(efficacy_measured) <- if (risk_c > 0 && enrolled_tx > 0) 1 - risk_tx / risk_c else 0.0 / 0.0
+
+    # Nominal susceptibility reduction in the absence of infection.
+    trial_day <- max(0, time + dt - tau_start)
+    update(efficacy_true) <- chi * exp(-omega * trial_day)
+    protected_tx <- sum(Ptx) - sum(n_Ptx_exit)
+    susceptible_tx <- protected_tx + sum(Stx) + sum(n_PtxStx) - sum(n_StxItx)
+    update(efficacy_survivors) <- if (susceptible_tx > 0) chi * protected_tx / susceptible_tx else 0.0 / 0.0
     
     # ---- Transitions & Transition Rates ----
     
@@ -77,7 +89,21 @@ model_sirs <- odin2::odin(
     # -- Trial-level Transitions --
     n_ScIc[] <- if (time >= tau_start && time < tau_end) Binomial(Sc[i], p_SIu[i]) else 0
     
-    n_StxItx[] <- if (time >= tau_start && time < tau_end) Binomial(Stx[i], p_StxItx[i]) else 0
+    trial_active <- time >= tau_start && time < tau_end
+    n_StxItx[] <- if (trial_active) Binomial(Stx[i], p_SIu[i]) else 0
+    n_Ptx_exit[] <- if (trial_active) Binomial(Ptx[i], p_Ptx_exit[i]) else 0
+    n_PtxStx[] <- if (omega > 0) Binomial(n_Ptx_exit[i], p_waned_given_exit[i]) else 0
+    n_PtxItx[] <- n_Ptx_exit[i] - n_PtxStx[i]
+
+    # Integrate the trial transitions with force of infection fixed within
+    # each step. A participant can wane and become infected within that step.
+    # Sample mutually exclusive outcomes for each protected participant.
+    rate_Ptx_exit[] <- (1 - chi) * lambda[i] + omega
+    rate_gap[] <- abs(lambda[i] - rate_Ptx_exit[i])
+    waning_integral[] <- if (rate_gap[i] == 0) dt else -expm1(-rate_gap[i] * dt) / rate_gap[i]
+    p_Ptx_exit[] <- if (omega == 0) 1 - exp(-rate_Ptx_exit[i] * dt) else -expm1(-rate_Ptx_exit[i] * dt)
+    p_PtxStx[] <- omega * exp(-min(lambda[i], rate_Ptx_exit[i]) * dt) * waning_integral[i]
+    p_waned_given_exit[] <- if (p_Ptx_exit[i] > 0) min(1, p_PtxStx[i] / p_Ptx_exit[i]) else 0
     
     # -- Transition Rates --
     p_SP[] <- 1 - exp(-rho[i] * dt)
@@ -86,7 +112,6 @@ model_sirs <- odin2::odin(
     p_SIu[] <- 1 - exp(-lambda[i] * dt)
     p_S2Iu[] <- 1 - exp(-lambda2[i] * dt)
     p_PIp[] <- 1 - exp(-lambda_p[i] * dt)
-    p_StxItx[] <- 1 - exp(-lambda_tx[i]*dt)
     
     p_IR[] <- 1 - exp(-gamma * dt)
     p_RS[] <- 1 - exp(-delta * dt)
@@ -112,7 +137,7 @@ model_sirs <- odin2::odin(
     
     # -- Drug Parameters -- 
     chi <- parameter() #drug efficacy (initial)
-    omega <- parameter() #duration of protection of drug
+    omega <- parameter() # rate of complete loss of protection
     rho <- parameter() #prophylactic coverage rate
     
     # -- Infection Parameters -- 
@@ -140,9 +165,11 @@ model_sirs <- odin2::odin(
     dim(n_SIu, n_S2Iu, n_SP, n_PS, n_PIp, n_IuR, n_IpR, n_RS) <- n_age_groups
     dim(Iu_ma, Ip_ma, I_ma, p_ma) <- n_age_groups
     dim(contacts, contacts_ij) <- c(n_age_groups, n_age_groups)
-    dim(Sc, Ic, Stx, Itx) <- n_age_groups_trial
+    dim(Sc, Ic, Ptx, Stx, Itx) <- n_age_groups_trial
     dim(start_Sc, start_Stx) <- n_age_groups_trial
-    dim(n_ScIc, n_StxItx, p_StxItx, lambda_tx) <- n_age_groups_trial
+    dim(n_ScIc, n_StxItx, n_Ptx_exit, n_PtxStx, n_PtxItx) <- n_age_groups_trial
+    dim(rate_Ptx_exit, rate_gap, waning_integral) <- n_age_groups
+    dim(p_Ptx_exit, p_PtxStx, p_waned_given_exit) <- n_age_groups
     dim(Ic_ma, Itx_ma, TotalCases_trialMA, TotalCases_trial) <- n_age_groups_trial
     dim(TotalCases_pop, TotalCases_popMA) <- n_age_groups
     
@@ -159,7 +186,9 @@ model_sirs <- odin2::odin(
     
     # -- Initial Trial Compartment Values -- 
     initial(Sc[]) <- start_Sc[i]
-    initial(Stx[]) <- start_Stx[i]
+    # Keep the enrollment parameter name used by existing model inputs.
+    initial(Ptx[]) <- start_Stx[i]
+    initial(Stx[]) <- 0
     initial(Ic[]) <- 0
     initial(Itx[]) <- 0
     
@@ -185,8 +214,9 @@ model_sirs <- odin2::odin(
     initial(beta_check) <- 0
     
     # -- Trial Efficacy --
-    initial(efficacy_measured) <- 0
+    initial(efficacy_measured) <- 0.0 / 0.0
     initial(efficacy_true) <- chi
+    initial(efficacy_survivors) <- if (enrolled_tx > 0) chi else 0.0 / 0.0
     
     # ---- Calculations ----
     
@@ -197,7 +227,9 @@ model_sirs <- odin2::odin(
     contacts_ij[, ] <- contacts[i, j] * (I[j]/n_age[j]) #overall contacts by age group
     
     ## ---- Seasonal Forcing ----
-    seasonal_forcing <- 1 + alpha * cos(2*pi*(time-offset)/365)
+    # A literal avoids an odin2 bounds-checking bug when it expands lambda.
+    two_pi <- 2 * 3.141592653589793
+    seasonal_forcing <- 1 + alpha * cos(two_pi * (time - offset) / 365)
     
     ## ---- Force of Infection ----
     lambda[] <- beta * seasonal_forcing * sum(contacts_ij[i, ])
@@ -206,9 +238,5 @@ model_sirs <- odin2::odin(
     beta_p <- beta*(1-chi) #infection rate (protected)
     lambda_p[] <- beta_p * seasonal_forcing * sum(contacts_ij[i,])
     
-    lambda_tx[] <- lambda[i]*(1-(chi*exp((-omega)*trial_day))) #FoI for those in Stx (protected by drug)
-    
-    ## ---- Trial Day ----
-    trial_day <- if (time >= tau_start) time - tau_start else 0
-    
+
   })

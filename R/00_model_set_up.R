@@ -15,7 +15,6 @@ library(tidyverse)
 library(socialmixr)
 library(ggthemes)
 library(scales)
-library(viridis)
 library(purrr)
 library(metR)
 

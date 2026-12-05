@@ -24,9 +24,9 @@ input_contacts <- function(country = "United Kingdom",
   contacts <- contact_matrix(
     polymod,
     countries = country,
-    age.limits = age_limits,
+    age_limits = age_limits,
     symmetric = TRUE,
-    return.demography = TRUE
+    return_demography = TRUE
   )
   
   age_number = length(age_groups)
@@ -198,7 +198,7 @@ input_model_meta <- function(burn_in = TRUE,
 
 # ---- Set defaults for all params ----
 
-input_all <- function(defaults = TRUE) {
+input_all <- function(defaults = TRUE, trial_duration = 274) {
   
   if (defaults == FALSE) {
     stop("Please set parameters manually using the following functions : \n
@@ -217,7 +217,10 @@ input_all <- function(defaults = TRUE) {
   e_params <- input_epi()
   initial_conditions <- input_initial_conditions(demog = c_params$demog)
   meta_params <- input_model_meta()
-  t_params <- input_trial(trial_start_time = meta_params$burn)
+  t_params <- input_trial(
+    trial_duration = trial_duration,
+    trial_start_time = meta_params$burn
+  )
   
   inputs = c(c_params, i_params, p_params, e_params, t_params, initial_conditions)
   
