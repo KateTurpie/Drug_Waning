@@ -1,7 +1,7 @@
 # Drug_Waning
 
 From the repository root, run `Rscript R/00_Go.R` to regenerate manuscript
-Figures 2–6, the supplemental plots, and CSVs with the trial endpoints and
+Figures 2–5, the supplemental plots, and CSVs with the trial endpoints and
 180-day contour coordinates. The analysis uses deterministic simulations.
 The trial grid covers initial efficacy 0–1 in increments of 0.01 and mean
 protection durations 30–1080 days in increments of 5 days. The contour is
@@ -34,12 +34,12 @@ With no waning, treatment risk is $1-(1-x)^{1-\chi}$ for control risk $x$, so th
 mapping from measured risk-ratio efficacy $v$ to initial efficacy is
 $\chi = 1 - \log(1-(1-v)x)/\log(1-x)$ for $0 < x < 1$.
 
-Figure 4 shows the baseline epidemic and pointwise min–max ribbons for
-compatible scenarios. Figure 5 shows min–max population impacts across
-compatible scenarios for each trial duration and measured efficacy. Figure 6
+Figure 4A shows the baseline epidemic and pointwise min–max ribbons for
+compatible scenarios. Figure 4B shows min–max population impacts across
+compatible scenarios for each trial duration and measured efficacy. Figure 5
 subtracts each compatible impact from each simplified prediction, so a negative
-error indicates underestimation. Figures 5 and 6 use the existing population
-impact metric, the daily sum of medically attended infection prevalence,
+error indicates underestimation. Figures 4B and 5 use the daily sum of medically
+attended infection prevalence,
 which measures infection-days. Within the stated grid, 90% measured efficacy
 is attainable only at the 90-day trial endpoint.
 

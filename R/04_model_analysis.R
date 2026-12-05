@@ -371,7 +371,7 @@ figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
   return(list(graph = graph, values = contour_data))
 }
 
-# Manuscript Figure 4: Population-level epidemic trajectories
+# Manuscript Figure 4A: Population-level epidemic trajectories
 #' @input model_runs : multiple model population runs
 #' @input baseline : baseline model population run
 #' @input metric : metric to use for calculating population-level impact
@@ -379,7 +379,7 @@ figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
 #' @input y_label : label for y-axis
 #' @input y_max : maximum value for y-axis
 
-figure_3 <- function(
+plot_epidemic_trajectories <- function(
     model_run,
     baseline = NULL,
     metric = "I_ma1",
@@ -426,7 +426,7 @@ figure_3 <- function(
       x = "Time (days)",
       y = y_label,
       caption = paste(
-        "Ribbons span the minimum and maximum across compatible runs at each time.",
+        "Ribbons span the min–max across compatible runs at each time.",
         "The grey line shows the baseline."
       )
     ) +
@@ -457,13 +457,13 @@ figure_3 <- function(
   
 }
 
-# Manuscript Figure 5: Range of impact by RCT-measured VE
+# Manuscript Figure 4B: Range of impact by RCT-measured VE
 #' @input model_population_all : list of model population runs for each trial length
 #' @input baseline : baseline model population run
 #' @input metric : metric to use for calculating population-level impact
 #' @input y_label : label for y-axis
 
-figure_4 <- function(
+plot_impact_ranges <- function(
     model_population_all,
     baseline,
     metric = "I_ma1",
@@ -484,7 +484,7 @@ figure_4 <- function(
     pull(baseline_cases)
   
   # ---- Bind all trial length datasets together ----
-  fig4_data <- purrr::imap_dfr(
+  impact_data <- purrr::imap_dfr(
     model_population_all,
     function(df, trial_length_name) {
       
@@ -522,7 +522,7 @@ figure_4 <- function(
   )
   
   # ---- Preserve sensible ordering ----
-  fig4_data <- fig4_data %>%
+  impact_data <- impact_data %>%
     mutate(
       trial_length = factor(
         trial_length,
@@ -530,19 +530,19 @@ figure_4 <- function(
       )
     )
   
-  if (is.factor(fig4_data$VE)) {
-    ve_labels <- levels(fig4_data$VE)
+  if (is.factor(impact_data$VE)) {
+    ve_labels <- levels(impact_data$VE)
   } else {
-    ve_labels <- unique(fig4_data$VE)
+    ve_labels <- unique(impact_data$VE)
   }
   
-  fig4_data <- fig4_data %>%
+  impact_data <- impact_data %>%
     mutate(
       VE = factor(VE, levels = ve_labels)
     )
   
   # Each interval spans all simulated impacts on the compatible contour.
-  ranges <- fig4_data %>%
+  ranges <- impact_data %>%
     group_by(trial_length, VE) %>%
     summarise(
       lower = min(proportion_cases_averted, na.rm = TRUE),
@@ -564,7 +564,7 @@ figure_4 <- function(
     labs(
       x = "Trial length (days)",
       y = y_label,
-      caption = "Intervals span the minimum and maximum impact across compatible runs."
+      caption = "Intervals span the min–max impact across compatible runs."
     ) +
     theme_clean() +
     theme(
@@ -577,13 +577,13 @@ figure_4 <- function(
   return(
     list(
       graph = graph,
-      data = fig4_data,
+      data = impact_data,
       ranges = ranges
     )
   )
 }
 
-# Manuscript Figure 6: Error in simplified predictions of population impact
+# Manuscript Figure 5: Error in simplified predictions of population impact
 #' @input model_run : multiple model trial runs
 #' @input baseline : baseline model population run
 #' @input params : list of model parameters
@@ -593,7 +593,7 @@ figure_4 <- function(
 #' @input y_label : label for y-axis
 #' @input x_label : label for x-axis
 
-figure_5 <- function(
+plot_parameterisation_errors <- function(
     model_run,
     baseline,
     params,
@@ -1109,7 +1109,7 @@ output_dynamicfiguring <- function(profiles, params, baseline, ve_colours) {
       }) %>%
       output_cleanandmerge()
 
-    graph <- figure_3(population_runs, baseline, y_max = 20000, ve_colours = ve_colours)
+    graph <- plot_epidemic_trajectories(population_runs, baseline, y_max = 20000, ve_colours = ve_colours)
     ggsave(
       paste0("figure_s5_", trial_length, ".png"),
       graph,

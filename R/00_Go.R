@@ -56,13 +56,19 @@ ve_colours <- c(
 )
 
 model_population_all <- output_dynamicfiguring(profiles, params, baseline, ve_colours)
-fig_4 <- figure_3(model_population_all[["180"]], baseline, y_max = 20000, ve_colours = ve_colours)
-fig_5 <- figure_4(model_population_all, baseline, ve_colours = ve_colours)$graph
-fig_6 <- figure_5(model_population_all[["180"]], baseline, params)$graph
+epidemic_panel <- plot_epidemic_trajectories(
+  model_population_all[["180"]],
+  baseline,
+  y_max = 20000,
+  ve_colours = ve_colours
+)
+impact_panel <- plot_impact_ranges(model_population_all, baseline, ve_colours = ve_colours)$graph
+fig_4 <- patchwork::wrap_plots(epidemic_panel, impact_panel, nrow = 1) +
+  patchwork::plot_annotation(tag_levels = "A")
+fig_5 <- plot_parameterisation_errors(model_population_all[["180"]], baseline, params)$graph
 
-ggsave("figure_4.png", fig_4, width = 9, height = 7, dpi = 300)
+ggsave("figure_4.png", fig_4, width = 13, height = 6.5, dpi = 300)
 ggsave("figure_5.png", fig_5, width = 9, height = 7, dpi = 300)
-ggsave("figure_6.png", fig_6, width = 9, height = 7, dpi = 300)
 
 fig_s1 <- figure_s1(cm = params$inputs$contacts)
 fig_s2 <- figure_s2(baseline)
