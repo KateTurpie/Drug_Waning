@@ -20,7 +20,8 @@ run_model <- function(model,
                       param_two = NULL,
                       two_values = NULL,
                       all_combos = NULL,
-                      quiet = TRUE) {
+                      quiet = TRUE,
+                      times = seq_len(dar$end_time)) {
   
   # ---- Running Functions ----
   
@@ -31,9 +32,9 @@ run_model <- function(model,
                                            n_particles=dar$n_runs,
                                            deterministic = deterministic)
     dust2::dust_system_set_state_initial(simulator)
-    run_output <- dust2::dust_system_simulate(simulator, 1:dar$end_time)
+    run_output <- dust2::dust_system_simulate(simulator, times)
     rownames(run_output) <- names(unlist(dust2::dust_unpack_index(simulator)))
-    run_output <- output_tidyup(run_output)
+    run_output <- output_tidyup(run_output) |> mutate(t = times[t])
     return(run_output)
   }
   ## ---- Vary One Parameter ----
@@ -45,7 +46,7 @@ run_model <- function(model,
       run_once(model, p, deterministic)
     })
     grid$result <- results
-    grid %>% unnest(result)
+    grid |> unnest(result)
   }
   ## ---- Vary Two Parameters ----
   run_two_params <- function(p1, v1, p2, v2, all_combos) {
@@ -65,7 +66,7 @@ run_model <- function(model,
       run_once(model, p, deterministic)
     })
     grid$results <- results
-    grid %>% unnest(results)
+    grid |> unnest(results)
   }
   
   # ---- Run Model ----
@@ -147,18 +148,18 @@ figure_1 <- function(model_run, trial_len, trial_start = 0, breaksies = c(.25,.5
   trial_endpoint <- trial_start + trial_len
   
   # Prepare results
-  runs <- model_run %>%
+  runs <- model_run |>
     mutate(
       # 'one' contains initial efficacy
       initial_efficacy = one,
       
       # 'two' contains the waning rate omega
       duration_protection = 1/two
-      ) %>%
+      ) |>
     filter(
       dplyr::near(t, trial_endpoint),
       is.finite(duration_protection)
-    ) %>%
+    ) |>
     select(
       t,
       initial_efficacy,
@@ -184,11 +185,10 @@ figure_1 <- function(model_run, trial_len, trial_start = 0, breaksies = c(.25,.5
     runs,
     aes(
       x = duration_protection,
-      y = initial_efficacy,
-      fill = efficacy_measured
+      y = initial_efficacy
     )
   ) +
-    geom_tile() +
+    geom_tile(aes(fill = efficacy_measured)) +
     
     metR::geom_contour2(
       aes(
@@ -209,19 +209,17 @@ figure_1 <- function(model_run, trial_len, trial_start = 0, breaksies = c(.25,.5
         "RCT Duration:",
         len_label
       ),
-      x = "Average Duration of Protection (Months)",
+      x = "Average Duration of Protection (Days)",
       y = "Initial Efficacy",
       fill = "RCT-Measured Efficacy"
     ) +
     
     scale_y_continuous(
       labels = scales::label_percent(),
-      limits = c(0.15, 1.05),
       expand = c(0, 0)
     ) +
     
     scale_x_continuous(
-      limits = c(30, 1081),
       breaks = seq(
         30,
         1080,
@@ -283,23 +281,23 @@ figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
   
   # -- Extract Heat Map Lines --
   plot_pawprint <- ggplot_build(heatmap)
-  contour_data <- plot_pawprint$data[[2]]
+  contour_data <- plot_pawprint$data[[2]] |> mutate(order = level)
   
-  # -- Calculate Efficacy Decay Over Time --
+  # Nominal protection in the absence of infection.
   t <- seq(0, 365, by = 1)  # adjust time range as needed
   
-  efficacy_decay <- contour_data %>%
-    select(label, order, x, y)%>%
-    mutate(x = 1/x) %>%
-    mutate(id = row_number()) %>%        
-    tidyr::crossing(time = t) %>%
-    mutate(true_efficacy = y * exp(-x * time)) %>%  
+  efficacy_decay <- contour_data |>
+    select(order, x, y) |>
+    mutate(x = 1/x) |>
+    mutate(id = row_number()) |>
+    tidyr::crossing(time = t) |>
+    mutate(nominal_protection = y * exp(-x * time)) |>
     mutate(VE = as.numeric(order))
   
   # -- Build Line Graphs -- 
   graph <- ggplot(efficacy_decay, aes(
     x = time,
-    y = true_efficacy,
+    y = nominal_protection,
     group = id,
     color = 1/x
   )) +
@@ -332,7 +330,7 @@ figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
     ) +
     labs(
       x = "Days Since Administration",
-      y = "Efficacy",
+      y = "Nominal protection in the absence of infection",
       color = "Duration of Protection"
     ) +
     theme_clean() +
@@ -376,7 +374,7 @@ figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
   return(list(graph = graph, values = contour_data))
 }
 
-# Figure Three : Population-level (Infant) Impact of RCT-measured VE
+# Figure 4A : Population-level (Infant) Impact of RCT-measured VE
 #' @input model_runs : multiple model population runs
 #' @input baseline : baseline model population run
 #' @input metric : metric to use for calculating population-level impact
@@ -394,11 +392,10 @@ figure_3 <- function(
     ve_colours = NULL
 ) {
   
-  plot_data <- model_run %>%
-    select(t, VE, infant_infections = all_of(metric)) %>%
-    group_by(t, VE) %>%
+  plot_data <- model_run |>
+    select(t, VE, infant_infections = all_of(metric)) |>
+    group_by(t, VE) |>
     summarise(
-      median = median(infant_infections, na.rm = TRUE),
       lower = min(infant_infections, na.rm = TRUE),
       upper = max(infant_infections, na.rm = TRUE),
       .groups = "drop"
@@ -409,8 +406,6 @@ figure_3 <- function(
     plot_data,
     aes(
       x = t,
-      y = median,
-      colour = VE,
       fill = VE,
       group = VE
     )
@@ -420,16 +415,8 @@ figure_3 <- function(
       alpha = 0.2,
       colour = NA
     ) +
-    geom_line(linewidth = 0.5) +
-    scale_colour_manual(
-      values = ve_colours,
-      name = "RCT-measured VE"
-    ) +
-    scale_fill_manual(
-      values = ve_colours,
-      name = "RCT-measured VE"
-    ) +
-    guides(fill = "none") +
+    (if (is.null(ve_colours)) scale_fill_discrete(name = "RCT-measured VE")
+     else scale_fill_manual(values = ve_colours, name = "RCT-measured VE")) +
     scale_x_continuous(
       breaks = x_breaks,
       expand = c(0, 0)
@@ -441,7 +428,8 @@ figure_3 <- function(
     ) +
     labs(
       x = "Time (days)",
-      y = y_label
+      y = y_label,
+      caption = "Ribbons span the compatible min–max at each time. Grey shows the baseline."
     ) +
     theme_clean() +
     theme(
@@ -452,9 +440,9 @@ figure_3 <- function(
   # Add baseline if supplied
   if (!is.null(baseline)) {
     
-    baseline_data <- baseline %>%
-      select(t, infant_infections = all_of(metric)) %>%
-      group_by(t) %>%
+    baseline_data <- baseline |>
+      select(t, infant_infections = all_of(metric)) |>
+      group_by(t) |>
       summarise(
         infant_infections = median(infant_infections, na.rm = TRUE),
         .groups = "drop"
@@ -475,7 +463,7 @@ figure_3 <- function(
   
 }
 
-# Figure Four : Range of Impact by RCT-measured VE
+# Figure 4B : Range of Impact by RCT-measured VE
 #' @input model_population_all : list of model population runs for each trial length
 #' @input baseline : baseline model population run
 #' @input metric : metric to use for calculating population-level impact
@@ -485,7 +473,7 @@ figure_4 <- function(
     model_population_all,
     baseline,
     metric = "I_ma1",
-    y_label = "Proportion of medically-attended RSV cases averted", 
+    y_label = "Proportion of medically attended RSV infection-days averted",
     ve_colours = NULL
 ) {
   
@@ -494,11 +482,11 @@ figure_4 <- function(
     stop("Metric column '", metric, "' not found in baseline.")
   }
   
-  baseline_total <- baseline %>%
+  baseline_total <- baseline |>
     summarise(
       baseline_cases = sum(.data[[metric]], na.rm = TRUE),
       .groups = "drop"
-    ) %>%
+    ) |>
     pull(baseline_cases)
   
   # ---- Bind all trial length datasets together ----
@@ -512,24 +500,24 @@ figure_4 <- function(
       
       # Add run_id if somehow missing
       if (!"run_id" %in% names(df)) {
-        df <- df %>%
-          group_by(VE, t) %>%
-          mutate(run_id = row_number()) %>%
+        df <- df |>
+          group_by(VE, t) |>
+          mutate(run_id = row_number()) |>
           ungroup()
       }
       
-      df %>%
+      df |>
         select(
           t,
           VE,
           run_id,
           metric_value = all_of(metric)
-        ) %>%
-        group_by(VE, run_id) %>%
+        ) |>
+        group_by(VE, run_id) |>
         summarise(
           intervention_cases = sum(metric_value, na.rm = TRUE),
           .groups = "drop"
-        ) %>%
+        ) |>
         mutate(
           baseline_cases = baseline_total,
           cases_averted = baseline_cases - intervention_cases,
@@ -540,7 +528,7 @@ figure_4 <- function(
   )
   
   # ---- Preserve sensible ordering ----
-  fig4_data <- fig4_data %>%
+  fig4_data <- fig4_data |>
     mutate(
       trial_length = factor(
         trial_length,
@@ -554,40 +542,35 @@ figure_4 <- function(
     ve_labels <- unique(fig4_data$VE)
   }
   
-  fig4_data <- fig4_data %>%
+  fig4_data <- fig4_data |>
     mutate(
       VE = factor(VE, levels = ve_labels)
     )
   
-  # ---- Plot ----
-  graph <- ggplot(
-    fig4_data,
-    aes(
-      x = trial_length,
-      y = proportion_cases_averted,
-      fill = VE
+  # ---- Plot the full range across compatible scenarios ----
+  ranges <- fig4_data |>
+    group_by(trial_length, VE) |>
+    summarise(
+      lower = min(proportion_cases_averted, na.rm = TRUE),
+      upper = max(proportion_cases_averted, na.rm = TRUE),
+      .groups = "drop"
     )
-  ) +
-    geom_boxplot(
+
+  graph <- ggplot(ranges, aes(x = trial_length, colour = VE)) +
+    geom_errorbar(
+      aes(ymin = lower, ymax = upper),
       position = position_dodge(width = 0.8),
-      alpha = 0.75,
-      outlier.alpha = 0.35,
-      outlier.size = 0.7
+      width = 0.2
     ) +
-    scale_fill_manual(
-      values = ve_colours,
-      name = "RCT-measured VE"
-    ) +
+    scale_colour_manual(values = ve_colours, name = "RCT-measured VE") +
     scale_y_continuous(
       labels = scales::label_percent(accuracy = 1),
-      expand = c(0, 0)
-    ) +
-    coord_cartesian(
-      ylim = c(0, NA)
+      expand = expansion(mult = 0.04)
     ) +
     labs(
       x = "Trial length (days)",
-      y = y_label
+      y = y_label,
+      caption = "Intervals span the minimum and maximum compatible impacts."
     ) +
     theme_clean() +
     theme(
@@ -605,7 +588,7 @@ figure_4 <- function(
   )
 }
 
-# Figure Five : Impact of Mis-parameterisation on Population-level Impact
+# Figure 5 : Impact of Mis-parameterisation on Population-level Impact
 #' @input model_run : multiple model trial runs
 #' @input baseline : baseline model population run
 #' @input params : list of model parameters
@@ -627,37 +610,36 @@ figure_5 <- function(
 ) {
   
   # ---- Baseline medically-attended burden ----
-  baseline_total <- baseline %>%
+  baseline_total <- baseline |>
     summarise(
       baseline_cases = sum(.data[[metric]], na.rm = TRUE),
       .groups = "drop"
-    ) %>%
+    ) |>
     pull(baseline_cases)
   
   # ---- Existing RCT-compatible contour runs ----
-  compatible_data <- model_run %>%
-    select(t, VE, run_id, metric_value = all_of(metric)) %>%
-    group_by(VE, run_id) %>%
+  compatible_data <- model_run |>
+    select(t, VE, run_id, metric_value = all_of(metric)) |>
+    group_by(VE, run_id) |>
     summarise(
       intervention_cases = sum(metric_value, na.rm = TRUE),
       .groups = "drop"
-    ) %>%
+    ) |>
     mutate(
       baseline_cases = baseline_total,
       proportion_cases_averted = (baseline_cases - intervention_cases) / baseline_cases
     )
   
-  compatible_summary <- compatible_data %>%
-    group_by(VE) %>%
+  compatible_summary <- compatible_data |>
+    group_by(VE) |>
     summarise(
-      compatible_median = median(proportion_cases_averted, na.rm = TRUE),
       compatible_min = min(proportion_cases_averted, na.rm = TRUE),
       compatible_max = max(proportion_cases_averted, na.rm = TRUE),
       .groups = "drop"
     )
   
   # ---- Extract VE values as numbers ----
-  ve_values <- compatible_summary %>%
+  ve_values <- compatible_summary |>
     mutate(
       VE_numeric = as.numeric(gsub("%", "", as.character(VE))) / 100
     )
@@ -685,9 +667,9 @@ figure_5 <- function(
         param_two = "omega",
         two_values = duration,
         all_combos = FALSE
-      ) %>%
-        output_removeburn(burn_in = params$meta_params$burn) %>%
-        output_selectinfantsonly() %>%
+      ) |>
+        output_removeburn(burn_in = params$meta_params$burn) |>
+        output_selectinfantsonly() |>
         mutate(
           VE = ve_label,
           VE = factor(VE, levels = levels(factor(model_run$VE))),
@@ -701,54 +683,30 @@ figure_5 <- function(
   misparam_data <- bind_rows(misparam_outputs)
   
   # ---- Population impact from mis-parameterised runs ----
-  misparam_impact <- misparam_data %>%
-    group_by(VE, waning_duration) %>%
+  misparam_impact <- misparam_data |>
+    group_by(VE, waning_duration) |>
     summarise(
       intervention_cases = sum(.data[[metric]], na.rm = TRUE),
       .groups = "drop"
-    ) %>%
+    ) |>
     mutate(
       baseline_cases = baseline_total,
       proportion_cases_averted = (baseline_cases - intervention_cases) / baseline_cases
     )
   
-  # ---- Error relative to compatible median ----
-  misparam_error <- misparam_impact %>%
-    left_join(compatible_summary, by = "VE") %>%
-    mutate(
-      error = proportion_cases_averted - compatible_median,
-      parameterisation = paste0("Waning efficacy (", waning_duration, " days)")
+  # Subtract each compatible impact from the simplified prediction.
+  output_data <- misparam_impact |>
+    left_join(compatible_summary, by = "VE") |>
+    transmute(
+      VE,
+      parameterisation = paste0("Waning efficacy (", waning_duration, " days)"),
+      xmin = proportion_cases_averted - compatible_max,
+      xmax = proportion_cases_averted - compatible_min
     )
-  
-  # ---- Compatible uncertainty range around median ----
-  compatible_error <- compatible_summary %>%
-    mutate(
-      xmin = compatible_min - compatible_median,
-      xmax = compatible_max - compatible_median,
-      parameterisation = "RCT-compatible efficacy & duration"
-    )
-  
-  # ---- Plot data for the fixed-duration runs ----
-  duration_error <- misparam_error %>%
-    mutate(
-      xmin = pmin(0, error),
-      xmax = pmax(0, error)
-    )
-  
-  # ---- Combine for output ----
-  output_data <- bind_rows(
-    compatible_error %>%
-      select(VE, parameterisation, xmin, xmax),
-    duration_error %>%
-      select(VE, parameterisation, xmin, xmax)
-  )
-  
-  parameterisation_levels <- c(
-    "RCT-compatible efficacy & duration",
-    paste0("Waning efficacy (", waning_durations, " days)")
-  )
-  
-  output_data <- output_data %>%
+
+  parameterisation_levels <- paste0("Waning efficacy (", waning_durations, " days)")
+
+  output_data <- output_data |>
     mutate(
       VE = factor(VE, levels = rev(levels(factor(model_run$VE)))),
       parameterisation = factor(parameterisation, levels = parameterisation_levels)
@@ -757,16 +715,10 @@ figure_5 <- function(
   # ---- Dynamic colours so names actually match parameterisation levels ----
   duration_colours <- c("#F6A6B2", "#E25178", "#D01856")[seq_along(waning_durations)]
   
-  parameterisation_colours <- c(
-    "RCT-compatible efficacy & duration" = "#66666666",
-    setNames(
-      duration_colours,
-      paste0("Waning efficacy (", waning_durations, " days)")
-    )
-  )
-  
+  parameterisation_colours <- setNames(duration_colours, parameterisation_levels)
+
   # ---- Make VE numeric positions so we can manually dodge horizontal bars ----
-  output_data <- output_data %>%
+  output_data <- output_data |>
     mutate(
       VE_num = as.numeric(VE),
       parameterisation_num = as.numeric(parameterisation),
@@ -826,7 +778,8 @@ figure_5 <- function(
     
     labs(
       x = x_label,
-      y = y_label
+      y = y_label,
+      caption = "Ranges show simplified minus compatible impact. Positive values indicate overestimation."
     ) +
     
     guides(
@@ -941,21 +894,21 @@ figure_s1 <- function(cm) {
 # Population Dynamics Over Time
 figure_s2 <- function(model_run){
   
-  sirs <- model_run %>%
-    group_by(t) %>%
+  sirs <- model_run |>
+    group_by(t) |>
     summarise(
       S_Total  = sum(across(starts_with("S") & !matches("Sc|Stx"))),
-      I_Total  = sum(across(starts_with("I") & !matches("Iu|Ip|Ic|Itx"))), 
+      I_Total  = sum(across(matches("^I[0-9]*$"))),
       R_Total  = sum(across(starts_with("R"))),
       P_Total  = sum(across(starts_with("P"))),
       .groups = 'drop'
-    ) %>% 
-    select(t, S_Total, I_Total, R_Total, P_Total) %>%
+    ) |>
+    select(t, S_Total, I_Total, R_Total, P_Total) |>
     pivot_longer(
       cols = -c(t), 
       names_to = "Compartment",
       values_to = "Population"
-    ) %>%
+    ) |>
     mutate(
       Compartment = case_when(
         Compartment == "S_Total" ~ "Susceptible",
@@ -997,15 +950,16 @@ figure_s2 <- function(model_run){
 # Trial Dynamics Over Time
 figure_s3 <- function(model_run){
   
-  run <- model_run %>% select(t, Sc, Stx, Ic, Itx) %>%
+  run <- model_run |> select(t, Sc, Ptx, Stx, Ic, Itx) |>
     pivot_longer(
       cols = -c(t), 
       names_to = "Compartment",
       values_to = "Population"
-    ) %>%
+    ) |>
     mutate(
       Compartment = case_when(
         Compartment == "Sc" ~ "S (Control)",
+        Compartment == "Ptx" ~ "P (Treatment)",
         Compartment == "Stx" ~ "S (Treatment)",
         Compartment == "Ic" ~ "I (Control)",
         Compartment == "Itx" ~ "I (Treatment)",
@@ -1015,7 +969,8 @@ figure_s3 <- function(model_run){
   
   compartment_colors <- c(
     "S (Control)" = "#F1A0BA",  # soft pink
-    "S (Treatment)" = "#9299C1", #pale indigo
+    "P (Treatment)" = "#9299C1",
+    "S (Treatment)" = "#66739B",
     "I (Control)" = "#CC4778",  # raspberry
     "I (Treatment)" = "#29306F"  # muted indigo
   )
@@ -1047,18 +1002,7 @@ output_tidyup <- function(results) {
   #when running the model one time only 
   if (length(dim(results)) == 2){
     
-    #convert to data frame
-    df <- expand.grid(state = rownames(results), t = seq_len(ncol(results)))
-    df$value <- mapply(function(state, t) results[state, t], df$state, df$t)
-    
-    #switch to wide
-    df <- df %>%
-      pivot_wider(
-        names_from = state, 
-        values_from = value
-      )
-    
-    return(df)
+    return(data.frame(t = seq_len(ncol(results)), t(results), check.names = FALSE))
   }
   
   #when running the model more than once
@@ -1074,7 +1018,7 @@ output_tidyup <- function(results) {
                        df$state, df$particle, df$t)
     
     #switch to wide
-    df <- df %>%
+    df <- df |>
       pivot_wider(
         names_from = c(state),
         values_from = value
@@ -1091,8 +1035,8 @@ output_tidyup <- function(results) {
 }
 
 output_removeburn <- function(model_run, burn_in = 200, follow_up = 365) { 
-  output <- model_run %>%
-    filter(t > burn_in) %>%
+  output <- model_run |>
+    filter(t > burn_in) |>
     mutate(t = t - burn_in)
   return(output)
 }
@@ -1100,9 +1044,9 @@ output_removeburn <- function(model_run, burn_in = 200, follow_up = 365) {
 output_contours <- function(values, save = FALSE) {
   
   # Cut off unneccessary gunk
-  dataset <- values %>%
-    mutate(omega = x) %>%
-    mutate(chi = y) %>%
+  dataset <- values |>
+    mutate(omega = x) |>
+    mutate(chi = y) |>
     select(order, chi, omega)
   
   if (save) {
@@ -1114,8 +1058,8 @@ output_contours <- function(values, save = FALSE) {
   output <- list()
   
   for (i in unique(dataset$order)) {
-    output[[paste0("VE_", i)]] <- dataset %>%
-      filter(order == i) %>%
+    output[[paste0("VE_", i)]] <- dataset |>
+      filter(order == i) |>
       select(-order)
   }
   
@@ -1123,8 +1067,8 @@ output_contours <- function(values, save = FALSE) {
 }
 
 output_selectinfantsonly <- function(model_run) {
-  output <- model_run %>%
-    select(t, S1, P1, Iu1, Ip1, I1, Iu_ma1, Ip_ma1, I_ma1, R1, S21) %>%
+  output <- model_run |>
+    select(t, S1, P1, I1, I_ma1, R1, S21) |>
     mutate(infant_popcheck = S1+P1+I1 + R1 + S21)
   return(output)
 }
@@ -1153,10 +1097,10 @@ output_cleanandmerge <- function(input) {
   output <- purrr::imap_dfr(
     input,
     function(df, ve_name) {
-      df %>%
-        group_by(t) %>%
-        mutate(run_id = row_number()) %>%
-        ungroup() %>%
+      df |>
+        group_by(t) |>
+        mutate(run_id = row_number()) |>
+        ungroup() |>
         mutate(
           VE = ve_name,
           VE = factor(VE, levels = clean_labels)

@@ -126,7 +126,6 @@ input_initial_conditions <- function(population = 68350000,
                                      set.seed_true = TRUE,
                                      seed = 99,
                                      start_P_seed = FALSE,
-                                     n_trial_groups = 1,
                                      n_trial_pop = 1000) {
   if (is.null(demog) == TRUE) {
     stop("Please input demog from function : input_contacts()")
@@ -145,8 +144,8 @@ input_initial_conditions <- function(population = 68350000,
     set.seed(seed)
   }
   
-  start_Iu <- rep(1, length(start_S))
-  start_S <- start_S - start_Iu
+  start_I <- rep(1, length(start_S))
+  start_S <- start_S - start_I
   
   # seed prophylaxis (if required)
   if (start_P_seed == FALSE) {
@@ -157,20 +156,14 @@ input_initial_conditions <- function(population = 68350000,
     start_S <- start_S - start_P
   }
   
-  # initialize other compartments to 0 across all age groups
-  
-  start_Ip <- rep(0, length(start_S))
-  
   return(
     list(
       start_S = start_S,
-      start_Iu = start_Iu,
-      start_Ip = start_Ip,
+      start_I = start_I,
       start_P = start_P,
       start_R = start_R,
       start_Sc = n_trial_pop / 2,
-      start_Stx = n_trial_pop / 2,
-      n_age_groups_trial = n_trial_groups
+      start_Stx = n_trial_pop / 2
     )
   )
 }

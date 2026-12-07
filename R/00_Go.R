@@ -14,9 +14,11 @@ baseline <- run_model(
 # ---- Model Runs - Trial ---- 
 
 # Set Parameters
-params$meta_params$trial_duration <- 90 
-chi_values <- seq(0, 1, by = .05)
-omega_values <- seq(30, 1080, by = 10)
+trial_lengths <- c(90, 180, 270, 360)
+trial_times <- params$inputs$tau_start + trial_lengths
+params$inputs$tau_end <- max(trial_times)
+chi_values <- seq_len(100) / 100
+omega_values <- seq(30, 1080, length.out = 100)
 
 # Run Model
 model_trial_analysis <- suppressMessages(run_model(
@@ -28,12 +30,12 @@ model_trial_analysis <- suppressMessages(run_model(
   one_values = chi_values,
   param_two = "omega", 
   two_values = omega_values, 
-  all_combos = TRUE
+  all_combos = TRUE,
+  times = trial_times
 ))
 
 # Tidy Output
 model_trial_analysis <- output_removeburn(model_trial_analysis, burn_in = params$meta_params$burn)
-model_trial_analysis <- model_trial_analysis %>% mutate(efficacy_measured = ((Ic/500 - (Itx/500))/(Ic/500)))
 
 # Figures
 fig_1a <- figure_1(model_trial_analysis, trial_len = 90)
@@ -50,8 +52,8 @@ fig_2 <- figure_2(model_trial_analysis, fig_1b, multi = FALSE, 1)
 # Save EVERYTHING (except the subfigures, I don't want those 💅)
 # ((But you can save them if you want, just un-comment them 💖))
 write_csv(model_trial_analysis, "model_trial_analysis.csv")
-ggsave(filename = "figure_1.png", plot = fig_1, width = 9, height = 7, dpi = 300)
-ggsave(filename = "figure_2.png", plot = fig_2, width = 9, height = 7, dpi = 300)
+ggsave(filename = "figure_2.png", plot = fig_1, width = 9, height = 7, dpi = 300)
+ggsave(filename = "figure_3.png", plot = fig_2$graph, width = 9, height = 7, dpi = 300)
 
 #ggsave(filename = "figure_1a.png", plot = fig_1a, width = 9, height = 7, dpi = 300)
 #ggsave(filename = "figure_1b.png", plot = fig_1b, width = 9, height = 7, dpi = 300)
@@ -88,16 +90,17 @@ baseline <- output_removeburn(baseline, burn_in = params$meta_params$burn)
 model_population_all <- output_dynamicfiguring()
 
 # Figures 
-fig_3 <- figure_3(model_population_analysis_merged, baseline, y_max = 20000,
+epidemic_panel <- figure_3(model_population_analysis_merged, baseline, y_max = 20000,
                   ve_colours = my_ve_colours)
-fig_4 <- figure_4(
+impact_panel <- figure_4(
   model_population_all = model_population_all,
   baseline = baseline,
   metric = "I_ma1", 
   ve_colours = my_ve_colours
 )
 
-fig_4$graph
+fig_4 <- patchwork::wrap_plots(epidemic_panel, impact_panel$graph, nrow = 1) +
+  patchwork::plot_annotation(tag_levels = "A")
 fig_5 <- figure_5(
   model_run = model_population_all[["180"]],
   baseline = baseline,
@@ -106,9 +109,8 @@ fig_5 <- figure_5(
 
 fig_5$graph
 
-ggsave(filename = "figure_3.png", plot = fig_3, width = 9, height = 7, dpi = 300)
-ggsave(filename = "figure_4.png", plot = fig_4, width = 9, height = 7, dpi = 300)
-ggsave(filename = "figure_5.png", plot = fig_5, width = 9, height = 7, dpi = 300)
+ggsave(filename = "figure_4.png", plot = fig_4, width = 13, height = 6.5, dpi = 300)
+ggsave(filename = "figure_5.png", plot = fig_5$graph, width = 9, height = 7, dpi = 300)
 
 # ---- Supplemental Figures that are Just for Vibes ----
 
