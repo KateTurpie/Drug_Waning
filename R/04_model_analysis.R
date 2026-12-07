@@ -216,7 +216,7 @@ figure_1 <- function(model_run, trial_len, trial_start = 0, breaksies = c(.25,.5
     
     scale_y_continuous(
       labels = scales::label_percent(),
-      limits = c(0.15, 1.05),
+      limits = c(0.0, 1.05),
       expand = c(0, 0)
     ) +
     
@@ -312,7 +312,7 @@ figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
       limits = c(0, 1080),
       breaks = c(250, 500, 750, 1000),
       labels = c("250", "500", "750", "1000"),
-      name = "Duration of Protection",
+      name = "Duration of Protection (Days)",
       oob = scales::squish,
       guide = guide_colorbar(
         title.position = "top",
@@ -332,7 +332,7 @@ figure_2 <- function(model_run, heatmap, multi = FALSE, n_row = 1){
     ) +
     labs(
       x = "Days Since Administration",
-      y = "Efficacy",
+      y = "Efficacy in Reducing Susceptibility to Infection",
       color = "Duration of Protection"
     ) +
     theme_clean() +
@@ -404,7 +404,6 @@ figure_3 <- function(
       .groups = "drop"
     )
   
-  # Base plot
   graph <- ggplot(
     plot_data,
     aes(
@@ -422,17 +421,20 @@ figure_3 <- function(
     ) +
     geom_line(linewidth = 0.5) +
     scale_colour_manual(
-      values = ve_colours,
-      name = "RCT-measured VE"
+      values = c(
+        ve_colours,
+        "Baseline" = "grey30"
+      ),
+      name = "Scenario"
     ) +
     scale_fill_manual(
       values = ve_colours,
-      name = "RCT-measured VE"
+      name = "Scenario"
     ) +
     guides(fill = "none") +
     scale_x_continuous(
       breaks = x_breaks,
-      expand = c(0, 0)
+      expand = c(0,0)
     ) +
     scale_y_continuous(
       labels = scales::label_comma(),
@@ -463,16 +465,18 @@ figure_3 <- function(
     graph <- graph +
       geom_line(
         data = baseline_data,
-        aes(x = t, y = infant_infections),
+        aes(
+          x = t,
+          y = infant_infections,
+          colour = "Baseline"
+        ),
         inherit.aes = FALSE,
-        colour = "grey30",
         linewidth = 0.5
       )
   }
   
   print(graph)
   return(graph)
-  
 }
 
 # Figure Four : Range of Impact by RCT-measured VE
@@ -580,7 +584,7 @@ figure_4 <- function(
     ) +
     scale_y_continuous(
       labels = scales::label_percent(accuracy = 1),
-      expand = c(0, 0)
+      expand = c(0, 0.05)
     ) +
     coord_cartesian(
       ylim = c(0, NA)
@@ -606,27 +610,23 @@ figure_4 <- function(
 }
 
 # Figure Five : Impact of Mis-parameterisation on Population-level Impact
-#' @input model_run : multiple model trial runs
-#' @input baseline : baseline model population run
-#' @input params : list of model parameters
-#' @input model : model function to use for running mis-parameterised scenarios
+#' @input baseline : baseline model run
+#' @input fig_4_data : multiple model trial runs
 #' @input metric : metric to use for calculating population-level impact
-#' @input waning_durations : vector of waning durations to test
-#' @input y_label : label for y-axis
-#' @input x_label : label for x-axis
+#' @input chis : list of VE measured efficacies to run model
+#' @input omegas : list of trial durations 
+#' @input ve_colours : list of colour codes for ✨graph aesthetics✨ 
 
-figure_5 <- function(
-    model_run,
-    baseline,
-    params,
-    model = model_sirs,
-    metric = "I_ma1",
-    waning_durations = c(150, 500, 1000),
-    y_label = "RCT-measured efficacy",
-    x_label = "Error in predicted\npopulation-level impact"
-) {
+
+figure_5 <- function(baseline,
+                     fig_4_data,
+                     metric = "I_ma1",
+                     chis = c(0.25, 0.50, 0.75, 0.90),
+                     omegas = c(90, 120, 150, 180),
+                     ve_colours = NULL) {
   
-  # ---- Baseline medically-attended burden ----
+  # ---- Retrieve Baseline Total Number of Cases ----
+  
   baseline_total <- baseline %>%
     summarise(
       baseline_cases = sum(.data[[metric]], na.rm = TRUE),
@@ -634,239 +634,105 @@ figure_5 <- function(
     ) %>%
     pull(baseline_cases)
   
-  # ---- Existing RCT-compatible contour runs ----
-  compatible_data <- model_run %>%
-    select(t, VE, run_id, metric_value = all_of(metric)) %>%
-    group_by(VE, run_id) %>%
-    summarise(
-      intervention_cases = sum(metric_value, na.rm = TRUE),
-      .groups = "drop"
-    ) %>%
-    mutate(
-      baseline_cases = baseline_total,
-      proportion_cases_averted = (baseline_cases - intervention_cases) / baseline_cases
-    )
+  # ---- Figure 5.1 ----
   
-  compatible_summary <- compatible_data %>%
-    group_by(VE) %>%
-    summarise(
-      compatible_median = median(proportion_cases_averted, na.rm = TRUE),
-      compatible_min = min(proportion_cases_averted, na.rm = TRUE),
-      compatible_max = max(proportion_cases_averted, na.rm = TRUE),
-      .groups = "drop"
-    )
+  wrong_runs <- suppressMessages(run_model(model_sirs, 
+                                           params$inputs, params$meta_params, 
+                                           param_one = "chi", one_values = chis, 
+                                           param_two = "omega", two_values = omegas, 
+                                           all_combos = TRUE))
   
-  # ---- Extract VE values as numbers ----
-  ve_values <- compatible_summary %>%
-    mutate(
-      VE_numeric = as.numeric(gsub("%", "", as.character(VE))) / 100
-    )
-  
-  # ---- Additional mis-parameterised runs ----
-  misparam_outputs <- list()
-  
-  for (duration in waning_durations) {
-    
-    message("Running mis-parameterised VE scenarios with waning duration ", duration, " days...")
-    
-    scenario_outputs <- list()
-    
-    for (i in seq_len(nrow(ve_values))) {
-      
-      ve_label <- as.character(ve_values$VE[i])
-      ve_numeric <- ve_values$VE_numeric[i]
-      
-      scenario_outputs[[ve_label]] <- suppressMessages(run_model(
-        model = model,
-        params = params$inputs,
-        dar = params$meta_params,
-        param_one = "chi",
-        one_values = ve_numeric,
-        param_two = "omega",
-        two_values = duration,
-        all_combos = FALSE
-      ) %>%
-        output_removeburn(burn_in = params$meta_params$burn) %>%
-        output_selectinfantsonly() %>%
-        mutate(
-          VE = ve_label,
-          VE = factor(VE, levels = levels(factor(model_run$VE))),
-          waning_duration = duration
-        ))
-    }
-    
-    misparam_outputs[[as.character(duration)]] <- bind_rows(scenario_outputs)
-  }
-  
-  misparam_data <- bind_rows(misparam_outputs)
-  
-  # ---- Population impact from mis-parameterised runs ----
-  misparam_impact <- misparam_data %>%
-    group_by(VE, waning_duration) %>%
+  wrong_total <- wrong_runs %>%
+    output_removeburn(burn_in = params$meta_params$burn) %>%
+    filter(t <= 365) %>%
+    group_by(one, two) %>%
     summarise(
       intervention_cases = sum(.data[[metric]], na.rm = TRUE),
       .groups = "drop"
     ) %>%
+    rename(VE = one, trial_length = two) %>%
     mutate(
       baseline_cases = baseline_total,
-      proportion_cases_averted = (baseline_cases - intervention_cases) / baseline_cases
+      cases_averted = baseline_cases - intervention_cases,
+      proportion_cases_averted = cases_averted / baseline_cases,
+      trial_length = 1/trial_length
     )
   
-  # ---- Error relative to compatible median ----
-  misparam_error <- misparam_impact %>%
-    left_join(compatible_summary, by = "VE") %>%
-    mutate(
-      error = proportion_cases_averted - compatible_median,
-      parameterisation = paste0("Waning efficacy (", waning_duration, " days)")
-    )
+  message("Fig 5.1 Done ✅")
   
-  # ---- Compatible uncertainty range around median ----
-  compatible_error <- compatible_summary %>%
-    mutate(
-      xmin = compatible_min - compatible_median,
-      xmax = compatible_max - compatible_median,
-      parameterisation = "RCT-compatible efficacy & duration"
-    )
+  # Figure 5.2
   
-  # ---- Plot data for the fixed-duration runs ----
-  duration_error <- misparam_error %>%
-    mutate(
-      xmin = pmin(0, error),
-      xmax = pmax(0, error)
-    )
+  equation_chis <- function(baseline, 
+                            omega = c(90, 120, 150, 180),
+                            VErre = c(0.25, 0.5, 0.75, 0.9),
+                            Sc_start = 500) {
+    
+    # --- Incidence @ Trial End ---
+    
+    x_up <- baseline$Ic[match(omega, baseline$t)]
+    x_down <- Sc_start
+      
+    x <- x_up/x_down
+    
+    # --- Calculation ---
+    
+    big_x <- lapply(x, function(x_i) {
+      
+      chi <- 1 -
+        log(1 - (1 - VErre) * x_i) / log(1 - x_i)
+      
+      names(chi) <- paste0(VErre)
+      
+      return(chi)
+    })
+    
+    names(big_x) <- paste0(omega, "_days")
+    
+    return(big_x)
+    
+  } 
   
-  # ---- Combine for output ----
-  output_data <- bind_rows(
-    compatible_error %>%
-      select(VE, parameterisation, xmin, xmax),
-    duration_error %>%
-      select(VE, parameterisation, xmin, xmax)
+  equated_chis <- unlist(equation_chis(baseline))
+  chi_lookup <- tibble(
+    trial_length = as.numeric(sub("_days.*", "", names(equated_chis))),
+    VE = paste0(
+      as.numeric(sub(".*_days\\.", "", names(equated_chis))) * 100,
+      "%"
+    ),
+    chi_corrected = as.numeric(equated_chis)
   )
   
-  parameterisation_levels <- c(
-    "RCT-compatible efficacy & duration",
-    paste0("Waning efficacy (", waning_durations, " days)")
-  )
-  
-  output_data <- output_data %>%
+  still_wrong_total <- still_wrong_runs %>%
+    output_removeburn(burn_in = params$meta_params$burn) %>%
+    filter(t <= 365) %>%
+    group_by(one, two) %>%
+    summarise(
+      intervention_cases = sum(.data[[metric]], na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    rename(VE = one, trial_length = two) %>%
     mutate(
-      VE = factor(VE, levels = rev(levels(factor(model_run$VE)))),
-      parameterisation = factor(parameterisation, levels = parameterisation_levels)
+      baseline_cases = baseline_total,
+      cases_averted = baseline_cases - intervention_cases,
+      proportion_cases_averted = cases_averted / baseline_cases,
+      trial_length = 1/trial_length
     )
   
-  # ---- Dynamic colours so names actually match parameterisation levels ----
-  duration_colours <- c("#F6A6B2", "#E25178", "#D01856")[seq_along(waning_durations)]
   
-  parameterisation_colours <- c(
-    "RCT-compatible efficacy & duration" = "#66666666",
-    setNames(
-      duration_colours,
-      paste0("Waning efficacy (", waning_durations, " days)")
-    )
-  )
   
-  # ---- Make VE numeric positions so we can manually dodge horizontal bars ----
-  output_data <- output_data %>%
-    mutate(
-      VE_num = as.numeric(VE),
-      parameterisation_num = as.numeric(parameterisation),
-      dodge_offset = (parameterisation_num - mean(seq_along(levels(parameterisation)))) * 0.16,
-      y_mid = VE_num + dodge_offset,
-      y_min = y_mid - 0.07,
-      y_max = y_mid + 0.07
-    )
   
-  # ---- Plot ----
-  graph <- ggplot() +
-    
-    geom_hline(
-      yintercept = seq(
-        1.5,
-        length(levels(output_data$VE)) - 0.5,
-        by = 1
-      ),
-      colour = "grey85",
-      linewidth = 0.3, 
-      linetype = "dashed"
-    ) +
-    
-    geom_vline(
-      xintercept = 0,
-      colour = "black",
-      linewidth = 0.5
-    ) +
-    
-    geom_rect(
-      data = output_data,
-      aes(
-        xmin = xmin,
-        xmax = xmax,
-        ymin = y_min,
-        ymax = y_max,
-        fill = parameterisation
-      ),
-      colour = NA
-    ) +
-    
-    scale_x_continuous(
-      labels = scales::label_percent(accuracy = 1),
-      expand = expansion(mult = c(0.02, 0.06))
-    ) +
-    
-    scale_y_continuous(
-      breaks = seq_along(levels(output_data$VE)),
-      labels = levels(output_data$VE),
-      expand = expansion(mult = c(0.04, 0.04))
-    ) +
-    
-    scale_fill_manual(
-      values = parameterisation_colours,
-      name = "Model parameterisation"
-    ) +
-    
-    labs(
-      x = x_label,
-      y = y_label
-    ) +
-    
-    guides(
-      fill = guide_legend(
-        ncol = 2,
-        byrow = TRUE,
-        title.position = "top",
-        title.hjust = 0.5
-      )
-    ) +
-    
-    theme_clean() +
-    theme(
-      panel.grid.major.y = element_blank(),
-      panel.grid.major.x = element_blank(),
-      legend.position = "bottom",
-      legend.box.background = element_blank(), 
-      legend.background = element_blank(),
-      legend.title = element_text(
-        size = 10,
-        face = "bold"
-      ),
-      legend.text = element_text(size = 9),
-      legend.key.width = grid::unit(1.2, "cm"),
-      legend.spacing.x = grid::unit(0.3, "cm")
-    )
+  message("Fig 5.1 Done ✅")
   
-  print(graph)
+  return(list(
+    fig_5.1_data = wrong_total,
+    fig_5.2 = still_wrong_total
+  ))
+
   
-  return(
-    list(
-      graph = graph,
-      data = output_data,
-      compatible_summary = compatible_summary,
-      misparam_impact = misparam_impact
-    )
-  )
 }
 
-# ---- Supplemental Figures & Analysis ----
+
+ # ---- Supplemental Figures & Analysis ----
 
 # Contact Matrix Visualisation
 figure_s1 <- function(cm) {
@@ -1167,7 +1033,7 @@ output_cleanandmerge <- function(input) {
   return(output)
 }
 
-output_dynamicfiguring <- function(months = c(90, 180, 270, 360)) {
+output_dynamicfiguring <- function(months = c(90, 120, 150, 180)) {
   
   # --- Get all the contours (aka figure 2 / supplemental figure 4) --- 
   
@@ -1222,7 +1088,8 @@ output_dynamicfiguring <- function(months = c(90, 180, 270, 360)) {
     fig_s5 <- figure_3(
       model_population_analysis_merged,
       baseline,
-      y_max = 20000
+      y_max = 20000, 
+      ve_colours = my_ve_colours
     )
     
     # Save graph
