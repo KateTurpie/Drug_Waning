@@ -3,6 +3,7 @@ source("R/00_model_set_up.R")
 
 # ---- Baseline Model Run ----
 params <- input_all()
+params$inputs$chi <- 0
 
 baseline <- run_model(
   model = model_sirs,
@@ -17,6 +18,8 @@ baseline <- run_model(
 params$meta_params$trial_duration <- 90 
 chi_values <- seq(0, 1, by = .05)
 omega_values <- seq(30, 1080, by = 10)
+
+length(chi_values) * length(omega_values)
 
 # Run Model
 model_trial_analysis <- suppressMessages(run_model(
@@ -37,21 +40,22 @@ model_trial_analysis <- model_trial_analysis %>% mutate(efficacy_measured = ((Ic
 
 # Figures
 fig_1a <- figure_1(model_trial_analysis, trial_len = 90)
-fig_1b <- figure_1(model_trial_analysis, trial_len = 180)
-fig_1c <- figure_1(model_trial_analysis, trial_len = 270)
-fig_1d <- figure_1(model_trial_analysis, trial_len = 360)
+fig_1b <- figure_1(model_trial_analysis, trial_len = 120)
+fig_1c <- figure_1(model_trial_analysis, trial_len = 150)
+fig_1d <- figure_1(model_trial_analysis, trial_len = 180)
 
 fig_1 <- patchwork::wrap_plots(fig_1a, fig_1b, fig_1c, fig_1d, ncol = 2, guides = "collect") &
   theme(legend.position = "bottom")
 fig_1
 
-fig_2 <- figure_2(model_trial_analysis, fig_1b, multi = FALSE, 1)
+fig_2 <- figure_2(model_trial_analysis, fig_1c, multi = FALSE, 1)
 
 # Save EVERYTHING (except the subfigures, I don't want those 💅)
 # ((But you can save them if you want, just un-comment them 💖))
 write_csv(model_trial_analysis, "model_trial_analysis.csv")
 ggsave(filename = "figure_1.png", plot = fig_1, width = 9, height = 7, dpi = 300)
-ggsave(filename = "figure_2.png", plot = fig_2, width = 9, height = 7, dpi = 300)
+ggsave(filename = "figure_2.png", plot = fig_2$graph, width = 9, height = 7, dpi = 300)
+write_csv(fig_2$values, "contour_values.csv")
 
 #ggsave(filename = "figure_1a.png", plot = fig_1a, width = 9, height = 7, dpi = 300)
 #ggsave(filename = "figure_1b.png", plot = fig_1b, width = 9, height = 7, dpi = 300)
@@ -88,7 +92,7 @@ baseline <- output_removeburn(baseline, burn_in = params$meta_params$burn)
 model_population_all <- output_dynamicfiguring()
 
 # Figures 
-fig_3 <- figure_3(model_population_analysis_merged, baseline, y_max = 20000,
+fig_3 <- figure_3(model_population_analysis_merged, baseline, y_max = 10000,
                   ve_colours = my_ve_colours)
 fig_4 <- figure_4(
   model_population_all = model_population_all,
@@ -99,9 +103,7 @@ fig_4 <- figure_4(
 
 fig_4$graph
 fig_5 <- figure_5(
-  model_run = model_population_all[["180"]],
-  baseline = baseline,
-  params = params
+  
 )
 
 fig_5$graph

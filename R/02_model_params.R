@@ -90,7 +90,7 @@ input_prophylactic <- function(efficacy = 0.9,
   return(out)
 }
 
-input_epi <- function(p_ma = c(0.2,0.2,0.2,0.2,0.2,0.2,1/6,1/6,1/6,1/6,1/6),
+input_epi <- function(p_ma = c(0.38,0.38,0.38,0.38,0.38,0.38,1/6,1/6,1/6,1/6,1/6),
                       alpha = 0.2, 
                       offset = 30) {
   out <- list(p_ma = p_ma,

@@ -9,7 +9,7 @@
 
 # ---------------------------------------------------------------------------- #
 
-burn_n <- 200 #idk why i chose this, just spiritually decided lol
+burn_n <- 200
 
 calibration_grid <- expand.grid(
   alpha = c(0.20, 0.35, 0.50),
